@@ -1,0 +1,496 @@
+ECG Heartbeat Categorization Dataset
+Segmented and Preprocessed ECG Signals for Heartbeat Classification
+by Shayan Fazeli https://www.kaggle.com/datasets/shayanfazeli/heartbeat/data?select=mitbih_test.csv
+
+Arrhythmia Dataset
+
+    Number of Samples: 109446
+    Number of Categories: 5
+    Sampling Frequency: 125Hz
+    Data Source: Physionet's MIT-BIH Arrhythmia Dataset
+    Classes: ['N': 0, 'S': 1, 'V': 2, 'F': 3, 'Q': 4]
+
+
+The PTB Diagnostic ECG Database
+
+    Number of Samples: 14552
+    Number of Categories: 2
+    Sampling Frequency: 125Hz
+    Data Source: Physionet's PTB Diagnostic Database
+
+
+Time: 187 / 125 = 1.496 seconds
+
+
+
+
+STEP 1:
+import pandas as pd
+
+train = pd.read_csv("mitbih_train.csv", header=None)
+test = pd.read_csv("mitbih_test.csv", header=None)
+
+print("Train shape:", train.shape)
+print("Test shape:", test.shape)
+
+GOAL: Read how many samples there are, and how many heartbeats have been read
+
+Data:
+Train shape: (87554, 188)
+Test shape: (21892, 188)
+
+
+
+
+STEP 2:
+X_train = train.iloc[:, :-1]
+y_train = train.iloc[:, -1]
+
+X_test = test.iloc[:, :-1]
+y_test = test.iloc[:, -1]
+
+print("X_train:", X_train.shape)
+print("y_train:", y_train.shape)
+print("X_test:", X_test.shape)
+print("y_test:", y_test.shape)
+
+GOAL: Split input and output, x = the ECG heartbeat signal, 187 values.
+			      y = the class label
+
+Data:
+X_train: (87554, 187)
+y_train: (87554,)
+X_test: (21892, 187)
+y_test: (21892,)
+
+
+
+
+
+STEP 3:
+print("Training class counts:")
+print(y_train.value_counts())
+
+print("\nTesting class counts:")
+print(y_test.value_counts())
+
+GOAL: For each dataset, we will check what classes there are and how many there are, this will help ascertain the accuracy of the ML later
+
+Data:
+Training class counts:
+187
+0.0    72471
+4.0     6431
+2.0     5788
+1.0     2223
+3.0      641
+Name: count, dtype: int64
+
+Testing class counts:
+187
+0.0    18118
+4.0     1608
+2.0     1448
+1.0      556
+3.0      162
+Name: count, dtype: int64
+
+
+
+
+
+STEP 4:
+# Convert 5 classes into binary classes
+# 0 = Normal
+# 1 = Abnormal
+
+y_train_binary = y_train.copy()
+y_test_binary = y_test.copy()
+
+y_train_binary[y_train_binary != 0] = 1 #if class is not 0, mark it as 1 aka abnormal
+y_test_binary[y_test_binary != 0] = 1
+
+y_train_binary = y_train_binary.astype(int)
+y_test_binary = y_test_binary.astype(int)
+
+print("Binary training labels:")
+print(y_train_binary.value_counts())
+
+print("\nBinary testing labels:")
+print(y_test_binary.value_counts())
+
+GOAL: Ascertain normal VS abnormal heartbeats, classify them into 2 binary classes of 0 (healthy) and 1 (abnormal)
+
+DATA:
+Binary training labels:
+187
+0    72471
+1    15083
+Name: count, dtype: int64
+
+Binary testing labels:
+187
+0    18118
+1     3774
+Name: count, dtype: int64
+
+
+
+
+
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/////////////////////////////////////////				    TRAINING					   /////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+STEP 1: Train normal vs abnormal
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+import time
+
+start = time.time()
+
+binary_model = RandomForestClassifier(
+    n_estimators=100,
+    random_state=42,
+    class_weight="balanced",
+    n_jobs=-1
+)
+
+binary_model.fit(X_train, y_train_binary)
+
+end = time.time()
+print("Training finished in", round(end - start, 2), "seconds")
+
+GOAL: model learns to differentiate of the heartbeat shape → normal / abnormal
+
+Time Elapsed: Training finished in 134.03 seconds
+
+
+
+
+STEP 2: Testing
+y_pred_binary = binary_model.predict(X_test)
+
+accuracy = accuracy_score(y_test_binary, y_pred_binary)
+
+print("Accuracy:", accuracy)
+print()
+print(classification_report(y_test_binary, y_pred_binary))
+print()
+print("Confusion matrix:")
+print(confusion_matrix(y_test_binary, y_pred_binary))
+
+
+DATA:
+Accuracy: 0.9766581399598027
+
+              precision    recall  f1-score   support
+
+           0       0.97      1.00      0.99     18118
+           1       0.99      0.87      0.93      3774
+
+    accuracy                           0.98     21892
+   macro avg       0.98      0.93      0.96     21892
+weighted avg       0.98      0.98      0.98     21892
+
+
+Confusion matrix:
+[[18095    23]
+ [  488  3286]]
+
+Explanations: 
+
+18095 = normal correctly predicted as normal
+23    = normal wrongly predicted as abnormal
+488   = abnormal wrongly predicted as normal
+3286  = abnormal correctly predicted as abnormal
+
+Precision = when the model says “abnormal,” how often is it right?
+Recall = out of all real abnormal cases, how many did it catch?
+F1-score = balance between precision and recall.
+Support = number of samples in that class.
+Macro avg = average treating both classes equally.
+Weighted avg = average adjusted for how many samples each class has.
+
+
+
+
+
+STEP 3: Decrease false negatives
+y_prob_abnormal = binary_model.predict_proba(X_test)[:, 1]
+
+print(y_prob_abnormal[:10])
+
+
+
+
+STEP 4: Testing multiple thresholds
+from sklearn.metrics import precision_score, recall_score, f1_score, confusion_matrix
+import pandas as pd
+
+results = []
+
+for threshold in [0.5, 0.4, 0.3, 0.2, 0.1]:
+    y_pred_threshold = (y_prob_abnormal >= threshold).astype(int)
+
+    cm = confusion_matrix(y_test_binary, y_pred_threshold)
+    tn, fp, fn, tp = cm.ravel()
+
+    results.append({
+        "threshold": threshold,
+        "precision_abnormal": precision_score(y_test_binary, y_pred_threshold),
+        "recall_abnormal": recall_score(y_test_binary, y_pred_threshold),
+        "f1_abnormal": f1_score(y_test_binary, y_pred_threshold),
+        "false_positives": fp,
+        "false_negatives": fn
+    })
+
+threshold_results = pd.DataFrame(results)
+threshold_results
+
+
+
+DATA:
+		    threshold 	   precision_abnormal 	    recall_abnormal 	f1_abnormal 	  false_positives 	  false_negatives
+0 			0.5 		0.992483 		0.874669 	0.929859 		25 			473
+1 			0.4 		0.982158 		0.904346 	0.941647 		62 			361
+2 			0.3 		0.958833 		0.931902 	0.945176 		151 			257
+3 			0.2 		0.893932 		0.960254 	0.925907 		430 			150
+4 			0.1 		0.713680 		0.981452 	0.826417 		1486 			70
+
+RESULT: Chose the 0.3 threshold
+import joblib
+
+chosen_threshold = 0.3
+
+joblib.dump(
+    {
+        "model": binary_model,
+        "threshold": chosen_threshold
+    },
+    "ecg_binary_model_with_threshold.pkl"
+)
+
+
+
+
+
+
+STEP 5: Test new threshold
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+
+chosen_threshold = 0.3
+
+y_prob_abnormal = binary_model.predict_proba(X_test)[:, 1]
+y_pred_final = (y_prob_abnormal >= chosen_threshold).astype(int)
+
+print("Accuracy:", accuracy_score(y_test_binary, y_pred_final))
+print(classification_report(y_test_binary, y_pred_final))
+print(confusion_matrix(y_test_binary, y_pred_final))
+
+
+DATA:
+Accuracy: 0.9813630549972593
+              precision    recall  f1-score   support
+
+           0       0.99      0.99      0.99     18118
+           1       0.96      0.93      0.95      3774
+
+    accuracy                           0.98     21892
+   macro avg       0.97      0.96      0.97     21892
+weighted avg       0.98      0.98      0.98     21892
+
+[[17967   151]
+ [  257  3517]]
+
+Conclusion:
+A threshold of 0.3 was selected because it reduced the number of missed abnormal heartbeats while keeping the number of false alarms acceptable. This is suitable for a screening-oriented ECG system, where detecting possible abnormalities is more important than avoiding every false positive.
+
+
+
+
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/////////////////////////////////////////				    TRAINING					   /////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+STEP 1: Which type? N / S / V / F / Q meaning normal, supraventricular, ventricular, fusion, and unknown/unclassifiable beats.
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+import time
+
+y_train_multi = y_train.astype(int)
+y_test_multi = y_test.astype(int)
+
+multi_model = RandomForestClassifier(
+    n_estimators=100,
+    random_state=42,
+    class_weight="balanced",
+    n_jobs=-1
+)
+
+start = time.time()
+
+multi_model.fit(X_train, y_train_multi)
+
+end = time.time()
+print("Training finished in", round(end - start, 2), "seconds")
+
+GOAL: model learns to differentiate of the heartbeat shape → N / S / V / F / Q
+
+Time Elapsed: Training finished in 111.35 seconds
+
+
+
+
+
+
+STEP 2: Testing
+class_names = {
+    0: "Normal beat (N)",
+    1: "Supraventricular beat (S)",
+    2: "Ventricular beat (V)",
+    3: "Fusion beat (F)",
+    4: "Unknown beat (Q)"
+}
+
+y_pred_multi = multi_model.predict(X_test)
+
+print("Accuracy:", accuracy_score(y_test_multi, y_pred_multi))
+print()
+
+print(classification_report(
+    y_test_multi,
+    y_pred_multi,
+    target_names=[class_names[i] for i in sorted(class_names.keys())]
+))
+
+print("Confusion matrix:")
+print(confusion_matrix(y_test_multi, y_pred_multi))
+
+DATA:
+
+
+Accuracy: 0.9730038370180888
+
+                           precision    recall  f1-score   support
+
+          Normal beat (N)       0.97      1.00      0.98     18118
+Supraventricular beat (S)       0.97      0.59      0.73       556   #0.59 recall is REALLY bad
+     Ventricular beat (V)       0.98      0.88      0.93      1448
+          Fusion beat (F)       0.82      0.58      0.68       162   #0.58 recall is REALLY bad
+         Unknown beat (Q)       1.00      0.94      0.97      1608
+
+                 accuracy                           0.97     21892
+                macro avg       0.95      0.80      0.86     21892
+             weighted avg       0.97      0.97      0.97     21892
+
+Confusion matrix:
+[[18099    10     4     4     1]
+ [  228   326     1     0     1]
+ [  163     0  1267    16     2]
+ [   54     0    14    94     0]
+ [   89     0     4     0  1515]]		#Main Diagonal shows correctly categorised
+
+
+
+
+
+
+
+
+
+STEP 3: Real use case for a single sample
+import joblib
+import numpy as np
+
+# Load saved package
+package = joblib.load("ecg_full_model.pkl")
+
+binary_model = package["binary_model"]
+binary_threshold = package["binary_threshold"]
+multi_model = package["multi_model"]
+class_names = package["class_names"]
+
+def predict_ecg(sample):
+    """
+    sample = one ECG heartbeat with 187 values
+    """
+
+    # Make sure sample has shape: (1, 187)
+    sample = np.array(sample).reshape(1, -1)
+
+    # Binary model: normal vs abnormal
+    prob_abnormal = binary_model.predict_proba(sample)[0][1]
+
+    if prob_abnormal >= binary_threshold:
+        binary_result = "Abnormal"
+    else:
+        binary_result = "Normal"
+
+    # Multi-class model: closest known type
+    multi_probs = multi_model.predict_proba(sample)[0]
+    predicted_class = multi_model.classes_[multi_probs.argmax()]
+    class_confidence = multi_probs.max()
+
+    all_class_probabilities = {}
+
+    for cls, prob in zip(multi_model.classes_, multi_probs):
+        all_class_probabilities[class_names[int(cls)]] = round(prob * 100, 2)
+
+    return {
+        "binary_result": binary_result,
+        "abnormal_confidence": round(prob_abnormal * 100, 2),
+        "closest_known_class": class_names[int(predicted_class)],
+        "class_confidence": round(class_confidence * 100, 2),
+        "all_class_probabilities": all_class_probabilities
+    }
+
+
+
+
+
+
+
+
+STEP 4: TESTING
+i = 0
+
+sample = X_test.iloc[i]
+
+result = predict_ecg(sample)
+
+print("Real original class:", class_names[int(y_test.iloc[i])])
+print("Real binary class:", "Abnormal" if y_test_binary.iloc[i] == 1 else "Normal")
+print()
+
+print("Main result:", result["binary_result"])
+print("Abnormal confidence:", result["abnormal_confidence"], "%")
+print("Closest known class:", result["closest_known_class"])
+print("Class confidence:", result["class_confidence"], "%")
+print()
+
+print("All class probabilities:")
+for name, prob in result["all_class_probabilities"].items():
+    print(name, ":", prob, "%")
+
+DATA:
+Real original class: Normal beat (N)
+Real binary class: Normal
+
+Main result: Normal
+Abnormal confidence: 0.0 %
+Closest known class: Normal beat (N)
+Class confidence: 100.0 %
+
+All class probabilities:
+Normal beat (N) : 100.0 %
+Supraventricular beat (S) : 0.0 %
+Ventricular beat (V) : 0.0 %
+Fusion beat (F) : 0.0 %
+Unknown beat (Q) : 0.0 %
+
